@@ -37,18 +37,6 @@ parameters:
 			path: src/Color/ColorSpaceRestrictor.php
 
 		-
-			message: '#^Binary operation "\+" between non\-empty\-string and 0 results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: src/CssManager.php
-
-		-
-			message: '#^Variable \$tag might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/CssManager.php
-
-		-
 			message: '#^Method Mpdf\\Mpdf\:\:GetJspacing\(\) invoked with 4 parameters, 5 required\.$#'
 			identifier: arguments.count
 			count: 2
@@ -157,12 +145,6 @@ parameters:
 			path: src/Image/Bmp.php
 
 		-
-			message: '#^Variable \$str might not be defined\.$#'
-			identifier: variable.undefined
-			count: 12
-			path: src/Image/Bmp.php
-
-		-
 			message: '#^Variable \$bgColor in isset\(\) always exists and is not nullable\.$#'
 			identifier: isset.variable
 			count: 2
@@ -235,12 +217,6 @@ parameters:
 			path: src/Image/Svg.php
 
 		-
-			message: '#^Variable \$c in isset\(\) always exists and is not nullable\.$#'
-			identifier: isset.variable
-			count: 1
-			path: src/Image/Svg.php
-
-		-
 			message: '#^Variable \$class in empty\(\) always exists and is not falsy\.$#'
 			identifier: empty.variable
 			count: 1
@@ -279,7 +255,7 @@ parameters:
 		-
 			message: '#^Binary operation "\*" between string and 100 results in an error\.$#'
 			identifier: binaryOp.invalid
-			count: 4
+			count: 1
 			path: src/Mpdf.php
 
 		-
@@ -397,18 +373,6 @@ parameters:
 			path: src/Mpdf.php
 
 		-
-			message: '#^Variable \$b2 might not be defined\.$#'
-			identifier: variable.undefined
-			count: 4
-			path: src/Mpdf.php
-
-		-
-			message: '#^Variable \$bb might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/Mpdf.php
-
-		-
 			message: '#^Variable \$bbox_bb might not be defined\.$#'
 			identifier: variable.undefined
 			count: 2
@@ -459,13 +423,13 @@ parameters:
 		-
 			message: '#^Variable \$bbox_x might not be defined\.$#'
 			identifier: variable.undefined
-			count: 10
+			count: 2
 			path: src/Mpdf.php
 
 		-
 			message: '#^Variable \$bbox_y might not be defined\.$#'
 			identifier: variable.undefined
-			count: 10
+			count: 2
 			path: src/Mpdf.php
 
 		-
@@ -490,12 +454,6 @@ parameters:
 			message: '#^Variable \$bodystyle in isset\(\) always exists and is not nullable\.$#'
 			identifier: isset.variable
 			count: 1
-			path: src/Mpdf.php
-
-		-
-			message: '#^Variable \$cbord might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
 			path: src/Mpdf.php
 
 		-
@@ -631,37 +589,13 @@ parameters:
 			path: src/Mpdf.php
 
 		-
-			message: '#^Variable \$leveladj might not be defined\.$#'
-			identifier: variable.undefined
-			count: 4
-			path: src/Mpdf.php
-
-		-
 			message: '#^Variable \$llm might not be defined\.$#'
 			identifier: variable.undefined
 			count: 2
 			path: src/Mpdf.php
 
 		-
-			message: '#^Variable \$lx1 might not be defined\.$#'
-			identifier: variable.undefined
-			count: 7
-			path: src/Mpdf.php
-
-		-
 			message: '#^Variable \$lx2 might not be defined\.$#'
-			identifier: variable.undefined
-			count: 7
-			path: src/Mpdf.php
-
-		-
-			message: '#^Variable \$ly1 might not be defined\.$#'
-			identifier: variable.undefined
-			count: 7
-			path: src/Mpdf.php
-
-		-
-			message: '#^Variable \$ly2 might not be defined\.$#'
 			identifier: variable.undefined
 			count: 7
 			path: src/Mpdf.php
@@ -717,7 +651,7 @@ parameters:
 		-
 			message: '#^Variable \$ratio might not be defined\.$#'
 			identifier: variable.undefined
-			count: 1
+			count: 2
 			path: src/Mpdf.php
 
 		-
@@ -770,12 +704,6 @@ parameters:
 
 		-
 			message: '#^Variable \$sp_type might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/Mpdf.php
-
-		-
-			message: '#^Variable \$t might not be defined\.$#'
 			identifier: variable.undefined
 			count: 1
 			path: src/Mpdf.php
@@ -883,24 +811,6 @@ parameters:
 			path: src/Otl.php
 
 		-
-			message: '#^Offset int on array\{\} in isset\(\) does not exist\.$#'
-			identifier: isset.offset
-			count: 2
-			path: src/Otl.php
-
-		-
-			message: '#^Offset int\<0, max\> on array\{\} in isset\(\) does not exist\.$#'
-			identifier: isset.offset
-			count: 4
-			path: src/Otl.php
-
-		-
-			message: '#^Offset int\<1, max\> on array\{\} in isset\(\) does not exist\.$#'
-			identifier: isset.offset
-			count: 2
-			path: src/Otl.php
-
-		-
 			message: '#^PHPDoc tag @throws has invalid value \(\\Kdyby\\StrictObjects\\\\Mpdf\\MpdfException\)\: Unexpected token "\\\\\\\\Mpdf\\\\MpdfException", expected TOKEN_HORIZONTAL_WS at offset 74 on line 3$#'
 			identifier: phpDoc.parseError
 			count: 2
@@ -963,19 +873,19 @@ parameters:
 		-
 			message: '#^Variable \$PosLookupRecord might not be defined\.$#'
 			identifier: variable.undefined
-			count: 1
+			count: 3
 			path: src/Otl.php
 
 		-
 			message: '#^Variable \$SequenceIndex might not be defined\.$#'
 			identifier: variable.undefined
-			count: 4
+			count: 8
 			path: src/Otl.php
 
 		-
 			message: '#^Variable \$SubstLookupRecord might not be defined\.$#'
 			identifier: variable.undefined
-			count: 2
+			count: 6
 			path: src/Otl.php
 
 		-
@@ -1063,12 +973,6 @@ parameters:
 			path: src/OtlDump.php
 
 		-
-			message: '#^Variable \$arr might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/OtlDump.php
-
-		-
 			message: '#^Variable \$backtrackGlyphs might not be defined\.$#'
 			identifier: variable.undefined
 			count: 4
@@ -1129,27 +1033,9 @@ parameters:
 			path: src/TTFontFile.php
 
 		-
-			message: '#^Variable \$arr might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/TTFontFile.php
-
-		-
 			message: '#^Variable \$backtrackGlyphs might not be defined\.$#'
 			identifier: variable.undefined
 			count: 6
-			path: src/TTFontFile.php
-
-		-
-			message: '#^Variable \$format might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/TTFontFile.php
-
-		-
-			message: '#^Variable \$glyphData might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
 			path: src/TTFontFile.php
 
 		-
@@ -1184,12 +1070,6 @@ parameters:
 
 		-
 			message: '#^Variable \$type might not be defined\.$#'
-			identifier: variable.undefined
-			count: 3
-			path: src/TTFontFile.php
-
-		-
-			message: '#^Variable \$up might not be defined\.$#'
 			identifier: variable.undefined
 			count: 3
 			path: src/TTFontFile.php
@@ -1257,7 +1137,7 @@ parameters:
 		-
 			message: '#^Variable \$fullpage might not be defined\.$#'
 			identifier: variable.undefined
-			count: 2
+			count: 5
 			path: src/Tag/Table.php
 
 		-
@@ -1269,7 +1149,7 @@ parameters:
 		-
 			message: '#^Variable \$maxrowheight might not be defined\.$#'
 			identifier: variable.undefined
-			count: 2
+			count: 3
 			path: src/Tag/Table.php
 
 		-
@@ -1287,7 +1167,7 @@ parameters:
 		-
 			message: '#^Variable \$tableheight might not be defined\.$#'
 			identifier: variable.undefined
-			count: 4
+			count: 6
 			path: src/Tag/Table.php
 
 		-
@@ -1372,24 +1252,6 @@ parameters:
 			message: '#^PHPDoc tag @throws has invalid value \(\\Kdyby\\StrictObjects\\\\Mpdf\\MpdfException\)\: Unexpected token "\\\\\\\\Mpdf\\\\MpdfException", expected TOKEN_HORIZONTAL_WS at offset 74 on line 3$#'
 			identifier: phpDoc.parseError
 			count: 2
-			path: src/Writer/FontWriter.php
-
-		-
-			message: '#^Variable \$codeToGlyph might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: src/Writer/FontWriter.php
-
-		-
-			message: '#^Variable \$fontstream might not be defined\.$#'
-			identifier: variable.undefined
-			count: 2
-			path: src/Writer/FontWriter.php
-
-		-
-			message: '#^Variable \$ttfontsize might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
 			path: src/Writer/FontWriter.php
 
 		-

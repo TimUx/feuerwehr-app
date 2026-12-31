@@ -3,6 +3,9 @@
         "phpmailer/phpmailer": "^7.0",
         "mpdf/mpdf": "^8.2"
     },
+    "config": {
+        "platform-check": false
+    },
     "scripts": {
         "test": "php tests/run.php"
     }
