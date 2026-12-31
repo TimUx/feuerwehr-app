@@ -152,7 +152,7 @@ if ($bis < $von) {
     $bis += 24 * 3600;
 }
 $hours = ($bis - $von) / 3600;
-assert_eq($hours, 4.0, 'overnight duration is 4 hours');
+assert_eq((float)$hours, 4.0, 'overnight duration is 4 hours');
 
 echo "\n[Safe decrypt / no wipe]\n";
 $bogusFile = $app . '/data/broken.json';
@@ -184,6 +184,55 @@ $before = DataStore::getPersonnel();
 DataStore::mutatePublic('personnel.json', function ($p) { return false; }); // no-op abort
 $after = DataStore::getPersonnel();
 assert_eq(count($after), count($before), 'no-op mutate preserves personnel');
+
+echo "\n[ntfy publish redirects]\n";
+require_once $root . '/src/php/ntfy.php';
+$ntfyDir = $tmp . '/ntfy';
+@mkdir($ntfyDir, 0700, true);
+// /redirect/<code> redirects to /topic, which records the request it receives.
+file_put_contents($ntfyDir . '/router.php', <<<'PHP'
+<?php
+if (preg_match('#^/redirect/(\d+)$#', $_SERVER['REQUEST_URI'], $m)) {
+    header('Location: /topic', true, (int)$m[1]);
+    exit;
+}
+if ($_SERVER['REQUEST_URI'] === '/topic') {
+    file_put_contents(__DIR__ . '/request.json', json_encode([
+        'method' => $_SERVER['REQUEST_METHOD'],
+        'body' => file_get_contents('php://input'),
+        'title' => $_SERVER['HTTP_TITLE'] ?? null,
+    ]));
+}
+echo 'ok';
+PHP);
+$probe = stream_socket_server('tcp://127.0.0.1:0');
+$ntfyAddr = stream_socket_get_name($probe, false);
+fclose($probe);
+$ntfyServer = proc_open(
+    [PHP_BINARY, '-S', $ntfyAddr, $ntfyDir . '/router.php'],
+    [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
+    $ntfyPipes
+);
+$ntfyUp = false;
+for ($i = 0; $i < 50 && !$ntfyUp; $i++) {
+    $conn = @stream_socket_client('tcp://' . $ntfyAddr, $errno, $errstr, 1);
+    if ($conn) {
+        fclose($conn);
+        $ntfyUp = true;
+    } else {
+        usleep(100000);
+    }
+}
+assert_true($ntfyUp, 'ntfy test server started');
+foreach ([301, 302, 303, 307, 308] as $code) {
+    @unlink($ntfyDir . '/request.json');
+    $r = feuerwehr_ntfy_publish("http://$ntfyAddr/redirect/$code", 'Alarmübung', 'Titel', null, null);
+    $req = json_decode((string)@file_get_contents($ntfyDir . '/request.json'), true);
+    assert_true($r['ok'] === true, "publish via $code succeeds");
+    assert_eq($req, ['method' => 'POST', 'body' => 'Alarmübung', 'title' => 'Titel'], "$code keeps POST, body and title");
+}
+proc_terminate($ntfyServer);
+proc_close($ntfyServer);
 
 echo "\n" . str_repeat('=', 40) . "\n";
 echo "Passed: $passed  Failed: $failed\n";
