@@ -1188,12 +1188,13 @@ Versendet standortbezogene Push-Benachrichtigungen über `ntfy`.
 **Funktionen**:
 - ✉️ Nachricht mit optionalem Titel senden
 - ⏱️ Optionales TTL-Feld (als `X-Ntfy-TTL` Header)
-- 📍 Versand an den eigenen Standort oder (bei globalen Rechten) an alle Standorte mit hinterlegter ntfy-URL
+- 📍 Versand an den eigenen Standort oder (Global-Admins und Operatoren) an alle Standorte mit hinterlegter ntfy-URL
 - 🧾 Detaillierte Rückmeldung pro Standort (gesendet/übersprungen/fehlerhaft)
 
 **Berechtigungen**:
-- **Operator/Standort-Admin mit Standortbindung**: Versand nur an den eigenen Standort
-- **Benutzer ohne Standortbindung (z. B. Global-Admin/Operator global)**: Optionaler Versand an alle Standorte
+- **Standort-Admin**: Versand nur an den eigenen Standort
+- **Global-Admin und Operator**: Versand an alle Standorte möglich – bei Operatoren auch dann, wenn ihnen ein Standort zugewiesen ist
+- **Versand an den eigenen Standort**: Setzt voraus, dass dem Benutzer ein Standort zugewiesen ist
 
 ### Statistiken
 

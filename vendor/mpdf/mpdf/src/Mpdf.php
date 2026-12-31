@@ -15,6 +15,7 @@ use Mpdf\QrCode;
 use Mpdf\Utils\Arrays;
 use Mpdf\Utils\NumericString;
 use Mpdf\Utils\UtfString;
+use Mpdf\Utils\Path;
 use Psr\Log\NullLogger;
 
 /**
@@ -32,7 +33,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	use FpdiTrait;
 	use MpdfPsrLogAwareTrait;
 
-	const VERSION = '8.2.7';
+	const VERSION = '8.4.0';
 
 	const SCALE = 72 / 25.4;
 
@@ -185,6 +186,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	var $allow_html_optional_endtags;
 
 	var $img_dpi;
+	var $maxImagePixels;
 	var $whitelistStreamWrappers;
 
 	var $defaultheaderfontsize;
@@ -332,10 +334,6 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	var $lastblocklevelchange;
 	var $nestedtablejustfinished;
 	var $linebreakjustfinished;
-	var $cell_border_dominance_L;
-	var $cell_border_dominance_R;
-	var $cell_border_dominance_T;
-	var $cell_border_dominance_B;
 	var $table_keep_together;
 	var $plainCell_properties;
 	var $shrin_k1;
@@ -357,6 +355,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	var $angle;
 
 	var $gradients;
+	var $gradientIds; // IDs in $gradients indexed by gradient definition
 
 	var $kwt_Reference;
 	var $kwt_BMoutlines;
@@ -606,7 +605,6 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 	var $mb_enc;
 	var $originalMbEnc;
-	var $originalMbRegexEnc;
 
 	var $directionality;
 
@@ -850,6 +848,10 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	 * @var \Mpdf\CssManager
 	 */
 	private $cssManager;
+
+	/**
+	 * @var ShadowParser
+	private $shadowParser;
 
 	/**
 	 * @var \Mpdf\Gradient
@@ -1109,7 +1111,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		$this->BMPonly = [];
 		$this->page = 0;
 		$this->n = 2;
-		$this->buffer = '';
+		$this->buffer = new Buffer();
 		$this->objectbuffer = [];
 		$this->pages = [];
 		$this->OrientationChanges = [];
@@ -1145,7 +1147,6 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		$this->mb_enc = 'windows-1252';
 		$this->originalMbEnc = mb_internal_encoding();
-		$this->originalMbRegexEnc = mb_regex_encoding();
 
 		$this->directionality = 'ltr';
 		$this->defaultAlign = 'L';
@@ -1162,6 +1163,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		$this->patterns = [];
 		$this->pageBackgrounds = [];
 		$this->gradients = [];
+		$this->gradientIds = [];
 
 		// internal flag - used both for writing HTMLHeaders/Footers and FixedPos block
 		$this->writingHTMLheader = false;
@@ -1419,7 +1421,6 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		} else {
 			$this->setMBencoding('UTF-8'); // sets $this->mb_enc
 		}
-		@mb_regex_encoding('UTF-8'); // required only for mb_ereg... and mb_split functions
 
 		// Adobe CJK fonts
 		$this->available_CJK_fonts = [
@@ -1569,7 +1570,6 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	public function cleanup()
 	{
 		mb_internal_encoding($this->originalMbEnc);
-		@mb_regex_encoding($this->originalMbRegexEnc);
 
 		// this will free up the readers, based on code from Setasign's FpdiTrait::cleanUp()
 		foreach ($this->createdReaders as $id) {
@@ -2016,19 +2016,20 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		/* -- END COLUMNS -- */
 
-		// BODY Backgrounds
-		$s = '';
+		// Inserting a TOC calls AddPage(), which already paints the last content page's backgrounds.
+		$hasTOC = $this->tableOfContents->TOCmark || count($this->tableOfContents->m_TOC);
+		if (!$hasTOC) {
+			$s = $this->PrintBodyBackgrounds();
+			$s .= $this->PrintPageBackgrounds();
 
-		$s .= $this->PrintBodyBackgrounds();
-		$s .= $this->PrintPageBackgrounds();
+			$this->pages[$this->page] = preg_replace(
+				'/(___BACKGROUND___PATTERNS' . $this->uniqstr . ')/',
+				"\n" . $s . "\n" . '\\1',
+				$this->pages[$this->page]
+			);
 
-		$this->pages[$this->page] = preg_replace(
-			'/(___BACKGROUND___PATTERNS' . $this->uniqstr . ')/',
-			"\n" . $s . "\n" . '\\1',
-			$this->pages[$this->page]
-		);
-
-		$this->pageBackgrounds = [];
+			$this->pageBackgrounds = [];
+		}
 
 		if ($this->visibility != 'visible') {
 			$this->SetVisibility('visible');
@@ -2042,7 +2043,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 			$this->InFooter = false;
 		}
 
-		if ($this->tableOfContents->TOCmark || count($this->tableOfContents->m_TOC)) {
+		if ($hasTOC) {
 			$this->tableOfContents->insertTOC();
 		}
 
@@ -4824,7 +4825,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 			$this->pageoutput[$this->page]['FillColor'] = $this->FillColor;
 		}
 
-		if ($lineBox && isset($lineBox['boxtop']) && $txt) { // i.e. always from WriteFlowingBlock/finishFlowingBlock (but not objects -
+		if ($lineBox && isset($lineBox['boxtop']) && (string) $txt !== '') { // i.e. always from WriteFlowingBlock/finishFlowingBlock (but not objects -
 			// which only have $lineBox['top'] set)
 			$boxtop = $this->y + $lineBox['boxtop'];
 			$boxbottom = $this->y + $lineBox['boxbottom'];
@@ -6593,7 +6594,8 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					$content[$k] = $chunk = str_replace(chr(173), '', $chunk);
 					$content[$k] = $chunk = str_replace(chr(160), chr(32), $chunk);
 				}
-				$contentWidth += $this->GetStringWidth($chunk, true, (isset($cOTLdata[$k]) ? $cOTLdata[$k] : false), $this->textvar) * Mpdf::SCALE;
+				$widthChunk = $this->aliasReplaceForWidth($chunk);
+				$contentWidth += $this->GetStringWidth($widthChunk, true, (isset($cOTLdata[$k]) ? $cOTLdata[$k] : false), $this->textvar) * Mpdf::SCALE;
 			} elseif (isset($this->objectbuffer[$k]) && $this->objectbuffer[$k]) {
 				// LIST MARKERS	// mPDF 6  Lists
 				if ($this->objectbuffer[$k]['type'] == 'image' && isset($this->objectbuffer[$k]['listmarker']) && $this->objectbuffer[$k]['listmarker'] && $this->objectbuffer[$k]['listmarkerposition'] == 'outside') {
@@ -6978,8 +6980,9 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 				}
 				// WORD SPACING
 				// mPDF 5.7.1
-				$stringWidth = $this->GetStringWidth($chunk, true, (isset($cOTLdata[$aord]) ? $cOTLdata[$aord] : false), $this->textvar);
-				$nch = mb_strlen($chunk, $this->mb_enc);
+				$widthChunk = $this->aliasReplaceForWidth($chunk);
+				$stringWidth = $this->GetStringWidth($widthChunk, true, (isset($cOTLdata[$aord]) ? $cOTLdata[$aord] : false), $this->textvar);
+				$nch = mb_strlen($widthChunk, $this->mb_enc);
 				// Use GPOS OTL
 				if (isset($this->CurrentFont['useOTL']) && $this->CurrentFont['useOTL']) {
 					if (isset($cOTLdata[$aord]['group']) && $cOTLdata[$aord]['group']) {
@@ -7295,7 +7298,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 							} elseif ($c == 'translatey' && count($vv)) {
 								$translate_y = $this->sizeConverter->convert($vv[0], $maxsize_y, false, false);
 								$tr2 .= $this->transformTranslate(0, $translate_y, true) . ' ';
-							} elseif ($c == 'scale' && count($vv)) {
+							} elseif ($c == 'scale' && count($vv) && is_numeric($vv[0])) {
 								$scale_x = $vv[0] * 100;
 								if (count($vv) == 2) {
 									$scale_y = $vv[1] * 100;
@@ -7303,10 +7306,10 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 									$scale_y = $scale_x;
 								}
 								$tr2 .= $this->transformScale($scale_x, $scale_y, $cx, $cy, true) . ' ';
-							} elseif ($c == 'scalex' && count($vv)) {
+							} elseif ($c == 'scalex' && count($vv) && is_numeric($vv[0])) {
 								$scale_x = $vv[0] * 100;
 								$tr2 .= $this->transformScale($scale_x, 0, $cx, $cy, true) . ' ';
-							} elseif ($c == 'scaley' && count($vv)) {
+							} elseif ($c == 'scaley' && count($vv) && is_numeric($vv[0])) {
 								$scale_y = $vv[0] * 100;
 								$tr2 .= $this->transformScale(0, $scale_y, $cx, $cy, true) . ' ';
 							} elseif ($c == 'skew' && count($vv)) {
@@ -9109,7 +9112,15 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 			$sp[$v[0]] = trim($v[1], Mpdf::OBJECT_IDENTIFIER);
 		}
 
-		return (unserialize($sp['objattr']));
+		return $this->unserializeObjAttr($sp['objattr']);
+	}
+
+	private function unserializeObjAttr($serialized)
+	{
+		// unserialize() options are not available in PHP 5.6
+		$objattr = PHP_VERSION_ID < 70000 ? unserialize($serialized) : unserialize($serialized, ['allowed_classes' => false]);
+
+		return is_array($objattr) ? $objattr : [];
 	}
 
 	function inlineObject($type, $x, $y, $objattr, $Lmargin, $widthUsed, $maxWidth, $lineHeight, $paint = false, $is_table = false)
@@ -9554,7 +9565,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		$this->logger->debug(sprintf('Compiled in %.6F seconds', microtime(true) - $this->time0), ['context' => LogContext::STATISTICS]);
 		$this->logger->debug(sprintf('Peak Memory usage %s MB', number_format(memory_get_peak_usage(true) / (1024 * 1024), 2)), ['context' => LogContext::STATISTICS]);
-		$this->logger->debug(sprintf('PDF file size %s kB', number_format(strlen($this->buffer) / 1024)), ['context' => LogContext::STATISTICS]);
+		$this->logger->debug(sprintf('PDF file size %s kB', number_format($this->buffer->getLength() / 1024)), ['context' => LogContext::STATISTICS]);
 		$this->logger->debug(sprintf('%d fonts used', count($this->fonts)), ['context' => LogContext::STATISTICS]);
 
 		if (is_bool($dest)) {
@@ -9591,7 +9602,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 					if (!isset($_SERVER['HTTP_ACCEPT_ENCODING']) || empty($_SERVER['HTTP_ACCEPT_ENCODING'])) {
 						// don't use length if server using compression
-						header('Content-Length: ' . strlen($this->buffer));
+						header('Content-Length: ' . $this->buffer->getLength());
 					}
 
 					header('Content-disposition: inline; filename="' . $name . '"');
@@ -9602,7 +9613,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					header('Last-Modified: ' . gmdate('D, d M Y H:i:s') . ' GMT');
 				}
 
-				echo $this->buffer;
+				$this->buffer->writeToOutput();
 
 				break;
 
@@ -9623,12 +9634,12 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 				if (!isset($_SERVER['HTTP_ACCEPT_ENCODING']) || empty($_SERVER['HTTP_ACCEPT_ENCODING'])) {
 					// don't use length if server using compression
-					header('Content-Length: ' . strlen($this->buffer));
+					header('Content-Length: ' . $this->buffer->getLength());
 				}
 
 				header('Content-Disposition: attachment; filename="' . $name . '"');
 
-				echo $this->buffer;
+				$this->buffer->writeToOutput();
 
 				break;
 
@@ -9639,14 +9650,15 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					throw new \Mpdf\MpdfException(sprintf('Unable to create output file %s', $name));
 				}
 
-				fwrite($f, $this->buffer, strlen($this->buffer));
+				$this->buffer->writeToFile($f);
+
 				fclose($f);
 
 				break;
 
 			case Destination::STRING_RETURN:
 				$this->cache->clearOld();
-				return $this->buffer;
+				return $this->buffer->writeToString();
 
 			default:
 				throw new \Mpdf\MpdfException(sprintf('Incorrect output destination %s', $dest));
@@ -9704,15 +9716,6 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		if (!function_exists('mb_substr')) {
 			throw new \Mpdf\MpdfException('mbstring extension must be loaded in order to run mPDF');
-		}
-
-		if (!function_exists('mb_regex_encoding')) {
-			$mamp = '';
-			if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-				$mamp = ' If using MAMP, there is a bug in its PHP build causing this.';
-			}
-
-			throw new \Mpdf\MpdfException('mbstring extension with mbregex support must be loaded in order to run mPDF.' . $mamp);
 		}
 	}
 
@@ -10110,7 +10113,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		$this->writer->write('endobj');
 
 		// Cross-ref
-		$o = strlen($this->buffer);
+		$o = $this->buffer->getLength();
 		$this->writer->write('xref');
 		$this->writer->write('0 ' . ($this->n + 1));
 		$this->writer->write('0000000000 65535 f ');
@@ -10129,7 +10132,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		$this->writer->write('startxref');
 		$this->writer->write($o);
 
-		$this->buffer .= '%%EOF';
+		$this->buffer->append('%%EOF');
 		$this->state = 3;
 	}
 
@@ -11535,84 +11538,8 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 	public function GetFullPath(&$path, $basepath = '')
 	{
-		// @todo make return, remove reference
-
-		// When parsing CSS need to pass temporary basepath - so links are relative to current stylesheet
-		if (!$basepath) {
-			$basepath = $this->basepath;
-		}
-
-		// Fix path value
-		$path = str_replace("\\", '/', $path); // If on Windows
-
-		// mPDF 5.7.2
-		if (strpos($path, '//') === 0) {
-			$scheme = parse_url($basepath, PHP_URL_SCHEME);
-			$scheme = $scheme ?: 'http';
-			$path = $scheme . ':' . $path;
-		}
-
-		$path = preg_replace('|^./|', '', $path); // Inadvertently corrects "./path/etc" and "//www.domain.com/etc"
-
-		if (strpos($path, '#') === 0) {
-			return;
-		}
-
-		// Skip schemes not supported by installed stream wrappers
-		$wrappers = stream_get_wrappers();
-		$pattern = sprintf('@^(?!%s)[a-z0-9\.\-+]+:.*@i', implode('|', $wrappers));
-		if (preg_match($pattern, $path)) {
-			return;
-		}
-
-		if (strpos($path, '../') === 0) { // It is a relative link
-
-			$backtrackamount = substr_count($path, '../');
-			$maxbacktrack = substr_count($basepath, '/') - 3;
-			$filepath = str_replace('../', '', $path);
-			$path = $basepath;
-
-			// If it is an invalid relative link, then make it go to directory root
-			if ($backtrackamount > $maxbacktrack) {
-				$backtrackamount = $maxbacktrack;
-			}
-
-			// Backtrack some directories
-			for ($i = 0; $i < $backtrackamount + 1; $i++) {
-				$path = substr($path, 0, strrpos($path, "/"));
-			}
-
-			$path .= '/' . $filepath; // Make it an absolute path
-
-			return;
-
-		}
-
-		if ((strpos($path, ":/") === false || strpos($path, ":/") > 10) && !@is_file($path)) { // It is a local link. Ignore potential file errors
-
-			if (strpos($path, '/') === 0) {
-
-				$tr = parse_url($basepath);
-
-				// mPDF 5.7.2
-				$root = '';
-				if (!empty($tr['scheme'])) {
-					$root .= $tr['scheme'] . '://';
-				}
-
-				$root .= isset($tr['host']) ? $tr['host'] : '';
-				$root .= ((isset($tr['port']) && $tr['port']) ? (':' . $tr['port']) : ''); // mPDF 5.7.3
-
-				$path = $root . $path;
-
-				return;
-
-			}
-
-			$path = $basepath . $path;
-		}
-
-		// Do nothing if it is an Absolute Link
+		$basepath = !empty($basepath) ? $basepath : $this->basepath;
+		$path = Path::relativeToAbsolutePath($path, $basepath);
 	}
 
 	function docPageNum($num = 0, $extras = false)
@@ -11729,6 +11656,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		$decToAlpha = new Conversion\DecToAlpha();
 		$decToCjk = new Conversion\DecToCjk();
+		$decToGreek = new Conversion\DecToGreek();
 		$decToHebrew = new Conversion\DecToHebrew();
 		$decToRoman = new Conversion\DecToRoman();
 		$decToOther = new Conversion\DecToOther($this);
@@ -11750,6 +11678,10 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		} elseif ($lowertype == 'lower-roman' || $type == 'i') {
 
 			$ppgno = $decToRoman->convert($ppgno, false);
+
+		} elseif ($lowertype == 'lower-greek') {
+
+			$ppgno = $decToGreek->convert($ppgno);
 
 		} elseif ($lowertype == 'hebrew') {
 
@@ -13347,7 +13279,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		}
 		$properties = $this->cssManager->MergeCSS('BLOCK', 'BODY', '');
 		if ($zproperties) {
-			$properties = $this->cssManager->array_merge_recursive_unique($properties, $zproperties);
+			$properties = Arrays::uniqueRecursiveMerge($properties, $zproperties);
 		}
 
 		if (isset($properties['DIRECTION']) && $properties['DIRECTION']) {
@@ -13619,6 +13551,10 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					}
 				}
 
+				if ($this->usingCoreFont || $this->tts || $this->ttz || $this->tta) {
+					$e = str_replace(Mpdf::OBJECT_IDENTIFIER, ' ', $e);
+				}
+
 				//  FORM ELEMENTS
 				if ($this->specialcontent) {
 					/* -- FORMS -- */
@@ -13645,7 +13581,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 						$this->OTLdata = [];
 					} // TEXTAREA
 					else {
-						$objattr = unserialize($this->specialcontent);
+						$objattr = $this->unserializeObjAttr($this->specialcontent);
 						$objattr['text'] = $e;
 						$objattr['OTLdata'] = $this->OTLdata;
 						$this->OTLdata = [];
@@ -13866,11 +13802,13 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 						continue;
 					}
 					/* -- END CSS-POSITION -- */
-					$regexp = '|=\'(.*?)\'|s'; // eliminate single quotes, if any
+					// single quoted values containing double quotes are kept as they are, see the
+					// attribute extraction below, which would truncate them
+					$regexp = '|=\'([^\'"]*)\'|s';
 					$e = preg_replace($regexp, "=\"\$1\"", $e);
 					// changes anykey=anyvalue to anykey="anyvalue" (only do this inside [some] tags)
 					if (substr($e, 0, 10) != 'pageheader' && substr($e, 0, 10) != 'pagefooter' && substr($e, 0, 12) != 'tocpagebreak' && substr($e, 0, 10) != 'indexentry' && substr($e, 0, 8) != 'tocentry') { // mPDF 6  (ZZZ99H)
-						$regexp = '| (\\w+?)=([^\\s>"]+)|si';
+						$regexp = '| (\\w+?)=((?![\'"])[^\\s>"]+)|si';
 						$e = preg_replace($regexp, " \$1=\"\$2\"", $e);
 					}
 
@@ -13889,7 +13827,11 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 						if (trim($path) != '' && !(stristr($e, "src=") !== false && substr($path, 0, 4) == 'var:') && substr($path, 0, 1) != '@') {
 							$path = htmlspecialchars_decode($path); // mPDF 5.7.4 URLs
 							$orig_srcpath = $path;
-							$this->GetFullPath($path);
+							if (strtolower($auxiliararray[1]) === 'href' && preg_match('/^a\s/i', $e)) {
+								$path = Path::relativeToAbsolutePath($path, $this->basepath, false);
+							} else {
+								$this->GetFullPath($path);
+							}
 							$regexp = '/ (href|src)="(.*?)"/i';
 							$e = preg_replace($regexp, ' \\1="' . $path . '"', $e);
 						}
@@ -13897,22 +13839,18 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					// Extract attributes
 					$contents = [];
 					$contents1 = [];
-					$contents2 = [];
 					// Changed to allow style="background: url('bg.jpg')"
 					// Changed to improve performance; maximum length of \S (attribute) = 16
 					// Increase allowed attribute name to 32 - cutting off "toc-even-header-name" etc.
-					preg_match_all('/\\S{1,32}=["][^"]*["]/', $e, $contents1);
-					preg_match_all('/\\S{1,32}=[\'][^\']*[\']/i', $e, $contents2);
+					// A single pass, so that a quote inside a value quoted the other way cannot start an attribute
+					preg_match_all('/\\S{1,32}=(?:"[^"]*"|\'[^\']*\')/', $e, $contents1);
 
-					$contents = array_merge($contents1, $contents2);
+					$contents = $contents1[0];
 					preg_match('/\\S+/', $e, $a2);
 					$tag = (isset($a2[0]) ? strtoupper($a2[0]) : '');
 					$attr = [];
-					if ($orig_srcpath) {
-						$attr['ORIG_SRC'] = $orig_srcpath;
-					}
 					if (!empty($contents)) {
-						foreach ($contents[0] as $v) {
+						foreach ($contents as $v) {
 							// Changed to allow style="background: url('bg.jpg')"
 							if (preg_match('/^([^=]*)=["]?([^"]*)["]?$/', $v, $a3) || preg_match('/^([^=]*)=[\']?([^\']*)[\']?$/', $v, $a3)) {
 								if (strtoupper($a3[1]) == 'ID' || strtoupper($a3[1]) == 'CLASS') { // 4.2.013 Omits STYLE
@@ -13925,6 +13863,10 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 								}
 							}
 						}
+					}
+					unset($attr['ORIG_SRC']);
+					if ($orig_srcpath) {
+						$attr['ORIG_SRC'] = $orig_srcpath;
 					}
 					$this->tag->OpenTag($tag, $attr, $a, $i); // mPDF 6
 					/* -- CSS-POSITION -- */
@@ -14648,6 +14590,8 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					$this->HTMLheaderPageAnnots = [];
 					$this->HTMLheaderPageForms = [];
 					$this->pageBackgrounds = [];
+					$this->pageoutput[$this->page] = [];
+					$this->pageoutput[$this->page]['Font'] = '';
 					$this->WriteHTML($html, HTMLParserMode::HTML_HEADER_BUFFER);
 					$actual_h = $this->y - $y;
 					$ratio = $actual_h / $use_w;
@@ -15608,7 +15552,8 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		} elseif (preg_match('/U\+([a-fA-F0-9]+)/i', $listitemtype, $m)) { // SYMBOL 2 (needs new font)
 
-			if ($this->_charDefined($this->CurrentFont['cw'], hexdec($m[1]))) {
+			// PHP 8.6 raises a notice from hexdec() for values above PHP_INT_MAX
+			if ($this->_charDefined($this->CurrentFont['cw'], @hexdec($m[1]))) {
 				$list_item_marker = UtfString::codeHex2utf($m[1]);
 			} else {
 				$list_item_marker = '-';
@@ -15758,6 +15703,11 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 				} else {
 					$blt_width = $this->GetStringWidth(str_repeat('m', strlen($maxnuma)) . $this->list_number_suffix);
 				}
+				break;
+			case 'lower-greek':
+				$decToGreek = new Conversion\DecToGreek();
+				$maxnumg = $decToGreek->convert($maxnum);
+				$blt_width = $this->GetStringWidth(str_repeat('ω', mb_strlen($maxnumg, 'UTF-8')) . $this->list_number_suffix);
 				break;
 			case 'upper-roman':
 			case 'I':
@@ -16728,6 +16678,10 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	function _setBorderLine($b, $k = 1)
 	{
 		$this->SetLineWidth($b['w'] / $k);
+		if (!$b['c']) {
+			$this->SetDColor($this->colorConverter->convert(0, $this->PDFAXwarnings));
+			return;
+		}
 		$this->SetDColor($b['c']);
 		if ($b['c'][0] == 5) { // RGBa
 			$this->SetAlpha(ord($b['c'][4]) / 100, 'Normal', false, 'S'); // mPDF 5.7.2
@@ -19600,25 +19554,25 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		$cell['border'] = $bd['bord'];
 		$cell['border_details']['R']['s'] = $bd['rs'];
 		$cell['border_details']['R']['w'] = $bd['rw'];
-		$cell['border_details']['R']['c'] = str_pad($bd['rca'], 6, "\x00");
+		$cell['border_details']['R']['c'] = $this->unpackBorderColor($bd['rca']);
 		$cell['border_details']['R']['style'] = trim($bd['rst']);
 		$cell['border_details']['R']['dom'] = $bd['rd'];
 
 		$cell['border_details']['L']['s'] = $bd['ls'];
 		$cell['border_details']['L']['w'] = $bd['lw'];
-		$cell['border_details']['L']['c'] = str_pad($bd['lca'], 6, "\x00");
+		$cell['border_details']['L']['c'] = $this->unpackBorderColor($bd['lca']);
 		$cell['border_details']['L']['style'] = trim($bd['lst']);
 		$cell['border_details']['L']['dom'] = $bd['ld'];
 
 		$cell['border_details']['T']['s'] = $bd['ts'];
 		$cell['border_details']['T']['w'] = $bd['tw'];
-		$cell['border_details']['T']['c'] = str_pad($bd['tca'], 6, "\x00");
+		$cell['border_details']['T']['c'] = $this->unpackBorderColor($bd['tca']);
 		$cell['border_details']['T']['style'] = trim($bd['tst']);
 		$cell['border_details']['T']['dom'] = $bd['td'];
 
 		$cell['border_details']['B']['s'] = $bd['bs'];
 		$cell['border_details']['B']['w'] = $bd['bw'];
-		$cell['border_details']['B']['c'] = str_pad($bd['bca'], 6, "\x00");
+		$cell['border_details']['B']['c'] = $this->unpackBorderColor($bd['bca']);
 		$cell['border_details']['B']['style'] = trim($bd['bst']);
 		$cell['border_details']['B']['dom'] = $bd['bd'];
 
@@ -19634,6 +19588,11 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 
 		return($cell);
+	}
+
+	private function unpackBorderColor($packedColor)
+	{
+		return ($packedColor !== '' && $packedColor[0] !== "\x00") ? str_pad($packedColor, 6, "\x00") : '';
 	}
 
 	////////////////////////TABLE CODE (from PDFTable)/////////////////////////////////////
@@ -21191,33 +21150,26 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 							}
 						}
 					} elseif (isset($details[$side]['style']) && ($details[$side]['style'] == 'ridge' || $details[$side]['style'] == 'groove' || $details[$side]['style'] == 'inset' || $details[$side]['style'] == 'outset')) {
+						$borderColor = !empty($details[$side]['c']) ? $details[$side]['c'] : $this->colorConverter->convert(0, $this->PDFAXwarnings);
 						if (!isset($details[$side]['overlay']) || !$details[$side]['overlay'] || $bSeparate) {
-							if ($details[$side]['c']) {
-								$this->SetDColor($details[$side]['c']);
-							} else {
-								$this->SetDColor($this->colorConverter->convert(0, $this->PDFAXwarnings));
-							}
+							$this->SetDColor($borderColor);
 							if ($details[$side]['style'] == 'outset' || $details[$side]['style'] == 'groove') {
-								$nc = $this->colorConverter->darken($details[$side]['c']);
+								$nc = $this->colorConverter->darken($borderColor);
 								$this->SetDColor($nc);
 							} elseif ($details[$side]['style'] == 'ridge' || $details[$side]['style'] == 'inset') {
-								$nc = $this->colorConverter->lighten($details[$side]['c']);
+								$nc = $this->colorConverter->lighten($borderColor);
 								$this->SetDColor($nc);
 							}
 							$this->Line($lx1 + $xadj, $ly1 + $yadj, $lx2 - $xadj2, $ly2 - $yadj2);
 						}
 						if ((isset($details[$side]['overlay']) && $details[$side]['overlay']) || $bSeparate) {
-							if ($details[$side]['c']) {
-								$this->SetDColor($details[$side]['c']);
-							} else {
-								$this->SetDColor($this->colorConverter->convert(0, $this->PDFAXwarnings));
-							}
+							$this->SetDColor($borderColor);
 							$doubleadj = ($this->LineWidth) / 3;
 							$this->SetLineWidth($this->LineWidth / 2);
 							$xadj3 = $yadj3 = $wadj3 = $hadj3 = 0;
 
 							if ($details[$side]['style'] == 'ridge' || $details[$side]['style'] == 'inset') {
-								$nc = $this->colorConverter->darken($details[$side]['c']);
+								$nc = $this->colorConverter->darken($borderColor);
 
 								if ($bSeparate && $cort == 'table') {
 									if ($side == 'T') {
@@ -21276,7 +21228,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 									$yadj3 = $this->LineWidth / 2;
 								}
 							} else {
-								$nc = $this->colorConverter->lighten($details[$side]['c']);
+								$nc = $this->colorConverter->lighten($borderColor);
 
 								if ($bSeparate && $cort == 'table') {
 									if ($side == 'T') {
@@ -22248,16 +22200,20 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 					// lookahead for pagebreak
 					$pagebreaklookahead = 1;
+					$pagebreaklookaheadheight = $h;
 					while (isset($table['pagebreak-before']) && isset($table['pagebreak-before'][$i + $pagebreaklookahead]) && $table['pagebreak-before'][$i + $pagebreaklookahead] == 'avoid') {
 						// pagebreak-after is mapped to pagebreak-before on i+1 in Tags/Tr.php
+						list($y2, $h2) = $this->_tableGetHeight($table, $i + $pagebreaklookahead, $j);
+						$pagebreaklookaheadheight += $h2;
 						$pagebreaklookahead++;
 					}
 					// corner case: if the pagelookahead is bigger than the pagesize, we break anyway, so fill up the page
-					if ($pagebreaklookahead * $maxrowheight + $extra > $pagetrigger + 0.001) {
+					if ($pagebreaklookaheadheight + $extra > $pagetrigger + 0.001) {
 						$pagebreaklookahead = 1;
+						$pagebreaklookaheadheight = $h;
 					}
 					// if we exceed page boundaries: restart table on next page before printing the line
-					if ($j == $startcol && ((($y + $pagebreaklookahead * $maxrowheight + $extra ) > ($pagetrigger + 0.001)) || (($this->keepColumns || !$this->ColActive) && !empty($tablefooter) && ($y + $maxrowheight + $tablefooterrowheight + $extra) > $pagetrigger) && ($this->tableLevel == 1 && $i < ($numrows - $table['headernrows']))) && ($y0 > 0 || $x0 > 0) && !$this->InFooter && $this->autoPageBreak) {
+					if ($j == $startcol && ((($y + $pagebreaklookaheadheight + $extra ) > ($pagetrigger + 0.001)) || (($this->keepColumns || !$this->ColActive) && !empty($tablefooter) && ($y + $maxrowheight + $tablefooterrowheight + $extra) > $pagetrigger) && ($this->tableLevel == 1 && $i < ($numrows - $table['headernrows']))) && ($y0 > 0 || $x0 > 0) && !$this->InFooter && $this->autoPageBreak) {
 						if (!$skippage) {
 							$finalSpread = true;
 							$firstSpread = true;
@@ -24206,17 +24162,31 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 		// Alphabetic sort of the references
 		$originalLocale = setlocale(LC_COLLATE, 0);
-		if ($indexCollationLocale) {
-			setlocale(LC_COLLATE, $indexCollationLocale);
+		$locale = $indexCollationLocale ?: $originalLocale;
+
+		if (in_array(strtok($locale, '.@'), ['C', 'POSIX'], true)) {
+			$compare = function ($a, $b) {
+				return strcmp(strtolower($a), strtolower($b));
+			};
+		} elseif (class_exists('Collator')) {
+			$collator = new \Collator($locale);
+			// strtolower() is locale-aware on PHP < 8.0 and can break UTF-8 sequences
+			$compare = function ($a, $b) use ($collator) {
+				return (int) $collator->compare(mb_strtolower($a, 'UTF-8'), mb_strtolower($b, 'UTF-8'));
+			};
+		} else {
+			setlocale(LC_COLLATE, $locale);
+			$compare = function ($a, $b) {
+				// deprecated since PHP 8.6, only reached without ext-intl
+				return @strcoll(strtolower($a), strtolower($b));
+			};
 		}
 
-		usort($this->Reference, function ($a, $b) {
-			return strcoll(strtolower($a['uf']), strtolower($b['uf']));
+		usort($this->Reference, function ($a, $b) use ($compare) {
+			return $compare($a['uf'], $b['uf']);
 		});
 
-		if ($indexCollationLocale) {
-			setlocale(LC_COLLATE, $originalLocale);
-		}
+		setlocale(LC_COLLATE, $originalLocale);
 
 		$html = '<div class="mpdf_index_main">';
 
@@ -24559,9 +24529,15 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 			$last_col = 0;
 			// Recursively add previous column's height
 			for ($i = 1; $i < $this->NbCol; $i++) {
+				// Required for columns with breakpoints but no printed entries
+				$previousBottomMargin = isset($this->ColDetails[$i - 1]['bottom_margin'])
+					? $this->ColDetails[$i - 1]['bottom_margin']
+					: $this->y0;
+
+				$this->ColDetails[$i]['add_y'] = ($previousBottomMargin - $this->y0) + $this->ColDetails[$i - 1]['add_y'];
+
 				if (isset($this->ColDetails[$i]['bottom_margin']) && $this->ColDetails[$i]['bottom_margin']) { // If any entries in the column
-					$this->ColDetails[$i]['add_y'] = ($this->ColDetails[$i - 1]['bottom_margin'] - $this->y0) + $this->ColDetails[$i - 1]['add_y'];
-					$last_col = $i;  // Last column actually printed
+					$last_col = $i; // Last column actually printed
 				}
 			}
 
@@ -25058,7 +25034,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 
 				$cba = unpack("A16dom/nbord/A1side/ns/dbw/a6ca/A10style/dx/dy/dw/dh/dmbl/dmbr/dmrt/dmrb/dmtl/dmtr/dmlt/dmlb/dcpd/dover/", $cbb);
 				$side = $cba['side'];
-				$color = str_pad($cba['ca'], 6, "\x00");
+				$color = $this->unpackBorderColor($cba['ca']);
 
 				$details = [];
 
@@ -25958,6 +25934,9 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 					$prevFontSizePt = $this->FontSizePt;
 					$this->SetFont($this->backupSIPFont, '', '', false);
 					$this->SetFont($prevFontFamily, $prevFontStyle, $prevFontSizePt, false);
+					if ($this->fontCache->has($font . '.cw.dat')) {
+						$cw = $this->fontCache->load($font . '.cw.dat');
+					}
 				}
 
 				if (!$cw) {
@@ -27058,7 +27037,7 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 			}
 
 		} else {
-			$angle = $s + 0;
+			$angle = is_numeric($s) ? $s + 0 : 0;
 		}
 
 		return $angle;
@@ -27545,6 +27524,20 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 	}
 
 	/**
+	 * Replace {PAGENO}, {nb}, and {nbpg} placeholders with current/estimated page numbers
+	 * for width calculation purposes. This ensures text-align right/center calculates
+	 * positions based on the actual rendered string width, not the placeholder string width.
+	 */
+	protected function aliasReplaceForWidth($text)
+	{
+		$pageNo = (string) $this->page;
+		$text = str_replace('{PAGENO}', $pageNo, $text);
+		$text = str_replace($this->aliasNbPg, $pageNo, $text);
+		$text = str_replace($this->aliasNbPgGp, $pageNo, $text);
+		return $text;
+	}
+
+	/**
 	 * @param string $html
 	 * @param string $PAGENO
 	 * @param string $NbPgGp
@@ -27563,8 +27556,18 @@ class Mpdf implements \Psr\Log\LoggerAwareInterface
 		$html = str_replace(mb_convert_encoding($this->aliasNbPgGp, 'UTF-16BE', 'UTF-8'), mb_convert_encoding($NbPgGp, 'UTF-16BE', 'UTF-8'), $html); // {nbpg}
 		$html = str_replace(mb_convert_encoding($this->aliasNbPg, 'UTF-16BE', 'UTF-8'), mb_convert_encoding($NbPg, 'UTF-16BE', 'UTF-8'), $html); // {nb}
 
+		// Replaces for the body written in SIP/SMP subset fonts (hex strings of subset indexes, ASCII maps 1:1)
+		$search = ['{PAGENO}', $this->aliasNbPgGp, $this->aliasNbPg];
+		$replace = [$PAGENO, $NbPgGp, $NbPg];
+		$html = preg_replace_callback('/<((?:[0-9A-F]{2})+)>/', function ($matches) use ($search, $replace) {
+			$text = hex2bin($matches[1]);
+			$replaced = str_replace($search, $replace, $text);
+
+			return $replaced === $text ? $matches[0] : '<' . strtoupper(bin2hex($replaced)) . '>';
+		}, $html);
+
 		// Date replace
-		$html = preg_replace_callback('/\{DATE\s+(.*?)\}/', [$this, 'date_callback'], $html); // mPDF 5.7
+		$html = preg_replace_callback('/\{DATE\s+([^{}()\\\\]*?)\}/', [$this, 'date_callback'], $html); // mPDF 5.7
 
 		return $html;
 	}
