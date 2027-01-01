@@ -1489,6 +1489,7 @@ Prüft u. a. Verschlüsselung, Auth-Helfer und `AppUpgrade`-Migrationen in ein
 - **upgrade.php**: Idempotente Schema-Migrationen (`AppUpgrade`, aktuell v2)
 - **health.php**: Runtime-Health-Check
 - **tests/run.php**: CLI-Testläufer
+- **tests/check_vendor.php**: Prüft, ob das eingecheckte `vendor/` zu `composer.lock` passt. Nach Updates `composer install` ausführen und `vendor/` mit einchecken
 
 ### Frontend
 - **HTML5**: Semantisches Markup

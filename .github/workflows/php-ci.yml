@@ -22,5 +22,8 @@ jobs:
       - name: Run tests
         run: php tests/run.php
 
+      - name: Check vendor matches composer.lock
+        run: php tests/check_vendor.php
+
       - name: Composer audit
         run: composer audit --no-interaction --locked
